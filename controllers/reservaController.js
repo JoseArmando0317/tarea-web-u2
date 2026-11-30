@@ -1,31 +1,55 @@
-const db = require('../config/db');
+const Reserva = require('../models/Reserva');
 
-exports.obtenerReservas = async (req, res) => {
-    try {
-        const [reservas] = await db.query('SELECT * FROM reservas');
-        res.status(200).json(reservas);
-    } catch (error) {
-        res.status(500).json({ mensaje: 'Error', error });
-    }
+// GET /api/reservas - Obtener todas las reservas
+const obtenerReservas = async (req, res) => {
+  try {
+    const reservas = await Reserva.find().sort({ createdAt: -1 });
+    return res.status(200).json(reservas);
+  } catch (error) {
+    console.error('Error al obtener reservas:', error.message);
+    return res.status(500).json({ mensaje: 'Error al obtener reservas' });
+  }
 };
 
-exports.crearReserva = async (req, res) => {
-    const { huesped, habitacion, fecha_entrada } = req.body;
-    if (!huesped || !habitacion || !fecha_entrada) {
-        return res.status(400).json({ mensaje: 'Faltan datos' });
-    }
-    try {
-        const [resultado] = await db.query(
-            'INSERT INTO reservas (huesped, habitacion, fecha_entrada) VALUES (?, ?, ?)',
-            [huesped, habitacion, fecha_entrada]
-        );
+// POST /api/reservas - Crear una nueva reserva
+const crearReserva = async (req, res) => {
+  const { huesped, habitacion, fecha_entrada, estado } = req.body;
 
-        // Evento en tiempo real
-        const io = req.app.get('io');
-        io.emit('nueva_reserva', { id: resultado.insertId, huesped, habitacion });
+  if (!huesped || !habitacion || !fecha_entrada) {
+    return res.status(400).json({ mensaje: 'Faltan datos obligatorios' });
+  }
 
-        res.status(201).json({ mensaje: 'Reserva creada exitosamente', id: resultado.insertId });
-    } catch (error) {
-        res.status(500).json({ mensaje: 'Error', error });
+  try {
+    const nuevaReserva = new Reserva({
+      huesped,
+      habitacion,
+      fecha_entrada,
+      estado: estado || 'Pendiente',
+    });
+
+    const reservaGuardada = await nuevaReserva.save();
+
+    const io = req.app.get('io');
+    if (io) {
+      io.emit('nueva_reserva', {
+        id: reservaGuardada._id,
+        huesped: reservaGuardada.huesped,
+        habitacion: reservaGuardada.habitacion,
+      });
     }
+
+    return res.status(201).json({
+      mensaje: 'Reserva creada exitosamente',
+      id: reservaGuardada._id,
+      reserva: reservaGuardada,
+    });
+  } catch (error) {
+    console.error('Error al crear reserva:', error.message);
+    return res.status(500).json({ mensaje: 'Error interno al crear reserva' });
+  }
+};
+
+module.exports = {
+  obtenerReservas,
+  crearReserva,
 };
